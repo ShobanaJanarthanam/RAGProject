@@ -1,0 +1,12 @@
+- What stayed the same across all four answers?
+    Overall concept of quantum entanglement
+- What changed the most?
+    Way it is represented
+- Where would you reach for a *system prompt change* in a real product instead of fine-tuning the model?
+    Possibility of attaining the solution which could save cost.
+
+When the temperature is low the clarity of LLM response is better. 
+Ex: Kindergarden with 0.7
+    Okay! Imagine you have two magic toys that always know what the other one is doing, even if they are far apart. If you tickle one toy and make it laugh, the other toy will laugh too, no matter how far away it is!
+Ex: Kindergarden with 1.5
+    Okay! Imagine you have two magic balls that are super best friends. If you tickle one ball and it giggles, the other ball on the other side of the world will giggle too, even if you can’t see it!
