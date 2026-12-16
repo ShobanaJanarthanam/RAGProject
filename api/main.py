@@ -13,16 +13,26 @@ Hit with curl:
          -d '{"question": "What is RAG?"}'
 """
 import asyncio
+import json 
 import logging
 
 from fastapi import FastAPI
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # W2 pipeline — the underlying engine
 from src.pipeline.pipeline import ask_llm as _pipeline_ask_llm
 from src.pipeline.pipeline import Question as _PipelineQuestion
+
+#W4
+from src.pipeline.settings import Settings
+
+settings = Settings()
+MODEL = settings.model
+if not settings.use_fake:               # the real client exists only with a key
+    from src.pipeline.pipeline import _client as client
+
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(levelname)s  %(message)s")
@@ -44,7 +54,58 @@ class Answer(BaseModel):
     content: str
     cost_usd: float
     retries: int
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+    sources: list[str] = []
+    schema_version: str = "v1"
 
+TOOLS = [{
+    "type": "function",
+    "function": {
+        "name": "answer_question",
+        "description": "Answer the user's question using the provided context.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "content":    {"type": "string",  "description": "The answer itself."},
+                "confidence": {"type": "number",  "description": "0.0 to 1.0."},
+                "sources":    {"type": "array", "items": {"type": "string"},
+                               "description": "Document ids the answer came from."},
+            },
+            "required": ["content", "confidence", "sources"],
+        },
+    },
+}]
+
+async def ask_llm(question: str, *, tries: int = 3) -> Answer:
+    if settings.use_fake:                    # no API key -> the stand-in model
+        stand_in = await _pipeline_ask_llm(_PipelineQuestion(text=question))
+        return Answer(content  = stand_in.text,
+                      cost_usd = stand_in.cost_usd,
+                      retries  = stand_in.retries)
+    for attempt in range(tries):
+        try:
+            resp = await client.chat.completions.create(
+                model=MODEL,
+                messages=[{"role": "user", "content": question}],
+                tools=TOOLS,
+                tool_choice={"type": "function",
+                             "function": {"name": "answer_question"}},
+            )
+            call = resp.choices[0].message.tool_calls[0]
+            args = json.loads(call.function.arguments)   # arguments is a JSON *string*
+            return Answer(
+                content        = args["content"],
+                confidence     = args["confidence"],
+                sources        = args["sources"],
+                cost_usd       = 0.0,          # tomorrow this becomes real
+                retries        = attempt,
+                schema_version = "v1",
+            )
+        except Exception:
+            if attempt == tries - 1:
+                raise
+            await asyncio.sleep(2 ** attempt)    # 1 s, 2 s, 4 s
+    raise RuntimeError("unreachable")
 
 app = FastAPI(
     title="Capstone API",
@@ -77,18 +138,10 @@ async def redoc_html():
 # ─────────────────────────────────────────────────────────────────────────────
 # /ask_batched — non-streaming reference endpoint
 # ─────────────────────────────────────────────────────────────────────────────
+
 @app.post("/ask_batched", response_model=Answer)
 async def ask_batched(q: Question) -> Answer:
-    """Non-streaming. Returns the full Answer in a single JSON body."""
-    log.info("ask_batched  question=%r", q.question[:80])
-    pipeline_q = _PipelineQuestion(text=q.question)
-    pipeline_ans = await _pipeline_ask_llm(pipeline_q)
-    return Answer(
-        content=pipeline_ans.text,
-        cost_usd=pipeline_ans.cost_usd,
-        retries=pipeline_ans.retries,
-    )
-
+    return await ask_llm(q.question)
 
 # ─────────────────────────────────────────────────────────────────────────────
 # /health — liveness probe
