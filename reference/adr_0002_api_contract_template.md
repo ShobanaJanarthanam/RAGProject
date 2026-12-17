@@ -95,3 +95,11 @@ Returns `{"status": "ok"}` with HTTP 200 when the service is alive.
 - `tests/test_api.py::test_health_returns_ok` — /health contract.
 - _(In W4)_ `tests/test_contract.py` — snapshot-test the `/openapi.json` to
   detect accidental contract breakage in CI.
+
+
+Every Answer carries schema_version. Today's shape is v1.
+Additive changes — a new optional field with a default, a new endpoint on a different path, an internal model swap — ship under v1 with no bump.
+Breaking changes — a removed field, a renamed field, a type change — ship as v2 and run in parallel with v1 for at least two weeks.
+Consumers may request a version via a header or query parameter; the default is the oldest still supported.
+Cost budget: capstone answers stay at or under $0.01 each on average.
+One sentence recording that this week's changes were additive, and the Week 3 contract held.
